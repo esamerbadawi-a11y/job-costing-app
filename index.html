@@ -1141,6 +1141,7 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
                 <label style="font-size:0.75rem; color:var(--text-muted); white-space:nowrap;" data-i18n="lblTechShort"></label>
                 <select id="guideTechFilter" onchange="renderTechGuideContent()" style="width:auto; min-width:150px; padding:8px 10px;"></select>
             </div>
+            <button class="secondary" onclick="openSplitPaymentsAudit()" style="padding:6px 12px; font-size:0.75rem;" data-i18n="splitAuditBtn"></button>
         </div>
         <div id="techGuideContent" style="font-size:0.9rem; line-height:1.7; color:var(--text-main);"></div>
     </div>
@@ -2716,6 +2717,16 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         techPaymentSettlesNote: { ar: 'بتقفل حساب أسبوع:', en: 'Settles week of:' },
         techPayPartLine: { ar: '🧩 جزء من دفعة إجمالي {total} اتقسمت: {parts}', en: '🧩 Part of a {total} payment, split into: {parts}' },
         techPayWhoLine: { ar: '👤 اتسجلت بواسطة: {who}', en: '👤 Recorded by: {who}' },
+        splitAuditBtn: { ar: '🧩 الدفعات المتقسمة', en: '🧩 Split payments' },
+        splitAuditTitle: { ar: '🧩 الدفعات اللي البرنامج قسّمها أو حسبها في أسبوع تاني', en: '🧩 Payments the app split or counted in another week' },
+        splitAuditNone: { ar: 'مفيش دفعات متقسمة.', en: 'No split payments found.' },
+        splitAuditHow: { ar: 'عشان تخليها دفعة واحدة: عدّل أكبر جزء لمبلغ الدفعة كله بتاريخها الحقيقي، وامسح الأجزاء التانية. خد باك أب الأول.', en: 'To make it one payment: edit the largest part to the full amount with the real date, then delete the other parts. Back up first.' },
+        splitAuditCountsIn: { ar: 'بتتحسب في', en: 'counts in' },
+        splitAuditSplit: { ar: 'متقسمة', en: 'split' },
+        splitAuditMoved: { ar: 'اتحسبت في تاريخ غير تاريخ الدفع', en: 'counted on a different date than paid' },
+        splitAuditTotal: { ar: 'الإجمالي', en: 'Total' },
+        splitAuditClose: { ar: 'إغلاق', en: 'Close' },
+        splitAuditCount: { ar: 'عدد الدفعات المتقسمة', en: 'Split payments found' },
         techBonusTitle: { ar: '🎁 بونس لفني', en: '🎁 Technician Bonus' },
         techBonusJobLabel: { ar: 'لشغلانة معينة؟ (اختياري)', en: 'For a specific job? (optional)' },
         techBonusJobNone: { ar: '— بدون ربط بشغلانة —', en: '— Not linked to a job —' },
@@ -3266,6 +3277,15 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         tmsMultiJobNote: { ar: 'الرقم ده شامل {n} شغلانة اشتغل فيها في نفس الفترة، مش الشغلانة دي بس.', en: 'This figure covers {n} job(s) he worked in this same period, not just this job.' },
         tmsMoneyBaseNote: { ar: 'القاعدة: مستلم {recv} فترة − خامات {mat} = {base} × {pct}%', en: 'Base: received {recv} this period − materials {mat} = {base} × {pct}%' },
         tmsOverlapWarn: { ar: 'الفني ده متجدول في نفس اليوم على شغلانة تانية كمان — تأكد إنك مش بتحسبله نفس اليوم مرتين:', en: "This technician is also scheduled on another job the same day — make sure you're not counting that day for him twice:" },
+        dailyDidPh: { ar: 'عمل إيه في اليوم ده؟ (اختياري)', en: 'What did he do that day? (optional)' },
+        dailyFromLbl: { ar: 'من الساعة', en: 'From' },
+        dailyToLbl: { ar: 'إلى الساعة', en: 'To' },
+        repChoiceTitle: { ar: 'اختار نوع التقرير', en: 'Choose the report type' },
+        repChoiceFull: { ar: '📄 التقرير الكامل', en: '📄 Full report' },
+        repChoiceFullSub: { ar: 'زي ما هو: كل التفاصيل والملخص.', en: 'As it is today: every detail and the summary.' },
+        repChoiceSimple: { ar: '🧾 تقرير مبسط للفني', en: '🧾 Simple report for the technician' },
+        repChoiceSimpleSub: { ar: 'التاريخ، الشغلانة، عمل إيه، من الساعة لإلى الساعة، والأجر. وبعدها الدفعات.', en: 'Date, job, what he did, from–to hours, and pay. Then the payments.' },
+        repChoiceCancel: { ar: 'إلغاء', en: 'Cancel' },
         dailyAllocTitle: { ar: '📅 توزيع المبلغ على الأيام (اختياري)', en: '📅 Amount per day (optional)' },
         dailyAllocHint: { ar: 'سعره اليوم الواحد ثابت ومضمون، سواء اشتغل شغلانة واحدة أو أكتر في نفس اليوم. اكتب هنا نصيب الشغلانة دي من يوم بعينه، وقسّم الباقي على شغلاناته التانية في نفس اليوم لو حصل.', en: "His day rate is fixed and guaranteed, whether he worked one job or several that day. Enter this job's share of a given day here, and split the rest across his other jobs that same day if there were any." },
         dailyDateColLabel: { ar: 'أي يوم في الأسبوع', en: 'Any day in the week' },
@@ -5522,7 +5542,13 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         const jobId = document.getElementById('editingJobId').value || '__unsaved__';
         const lockedDates = techLockedDatesFor(tech, jobId);
         const entries = (tech.dailyAlloc || []).slice().sort((a, b) => a.date.localeCompare(b.date));
-        const rows = entries.map(e => `<div class="ledger-row"><input type="date" value="${escHtml(e.date)}" onchange="setTechDailyDate(${index}, '${jsArg(e.id)}', this.value)"><strong style="color:#a78bfa;">${ltrAmt(e.amount)}</strong>${e.note ? `<span class="ledger-note">${escHtml(e.note)}</span>` : '<span class="ledger-note"></span>'}<button type="button" class="ledger-del" onclick="removeTechDaily(${index}, '${jsArg(e.id)}')">🗑</button></div>`).join('');
+        const rows = entries.map(e => `<div class="ledger-row"><input type="date" value="${escHtml(e.date)}" onchange="setTechDailyDate(${index}, '${jsArg(e.id)}', this.value)"><strong style="color:#a78bfa;">${ltrAmt(e.amount)}</strong><button type="button" class="ledger-del" onclick="removeTechDaily(${index}, '${jsArg(e.id)}')">🗑</button></div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:-2px 0 8px; padding-inline-start:4px;">
+                <input type="text" value="${escHtml(e.note || '')}" placeholder="${escHtml(t('dailyDidPh'))}" onchange="setTechDailyField(${index}, '${jsArg(e.id)}', 'note', this.value)" style="flex:2 1 160px; min-width:0; padding:6px 8px; font-size:0.8rem; border:1px solid var(--border-color); border-radius:6px;">
+                <input type="time" value="${escHtml(e.from || '')}" title="${escHtml(t('dailyFromLbl'))}" onchange="setTechDailyField(${index}, '${jsArg(e.id)}', 'from', this.value)" style="flex:0 0 92px; padding:5px 6px; font-size:0.8rem; border:1px solid var(--border-color); border-radius:6px;">
+                <span style="font-size:0.75rem; color:var(--text-muted);">→</span>
+                <input type="time" value="${escHtml(e.to || '')}" title="${escHtml(t('dailyToLbl'))}" onchange="setTechDailyField(${index}, '${jsArg(e.id)}', 'to', this.value)" style="flex:0 0 92px; padding:5px 6px; font-size:0.8rem; border:1px solid var(--border-color); border-radius:6px;">
+            </div>`).join('');
         const scheduledDates = techScheduledDatesFor(tech.name);
         const allocatedDates = new Set(entries.map(e => e.date));
         const chipsHtml = scheduledDates.length > 0 ? `
@@ -5573,6 +5599,14 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         tech.dailyAlloc = tech.dailyAlloc || [];
         tech.dailyAlloc.push({ id: newLedgerId(), date, amount: amt, note: '' });
         renderTechnicians();
+    }
+    // What he did that day + from/to time (all optional) — only the simple technician report reads these.
+    function setTechDailyField(index, id, field, value) {
+        const tech = technicians[index];
+        if (!tech || !['note', 'from', 'to'].includes(field)) return;
+        const e = (tech.dailyAlloc || []).find(x => x.id === id);
+        if (!e) return;
+        e[field] = String(value || '').trim();
     }
     function removeTechDaily(index, id) {
         const tech = technicians[index];
@@ -8258,17 +8292,17 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
     }
     // ===== Technician report language (English / Arabic / Spanish) =====
     const TECH_REP_TX = {
-        en: { title: 'Technician Report:', period: 'Period', to: 'to', issued: 'Issued', lastPay: 'Last payment', note: 'Note', beginning: 'beginning', today: 'today', date: 'Date', client: 'Client', work: 'Work', earned: 'Earned', materials: 'Materials', gas: 'Gas', paid: 'Paid',
+        en: { did: 'What he did', hours: 'Hours', hrs: 'h', pay: 'Pay', otherItems: 'Other items', paymentsH: 'Payments', amount: 'Amount', title: 'Technician Report:', period: 'Period', to: 'to', issued: 'Issued', lastPay: 'Last payment', note: 'Note', beginning: 'beginning', today: 'today', date: 'Date', client: 'Client', work: 'Work', earned: 'Earned', materials: 'Materials', gas: 'Gas', paid: 'Paid',
             payment: 'Payment', bonus: 'Bonus', partner: 'partner', noPay: 'Day with no pay', summary: 'Summary', wages: 'Wages', materialsBought: 'Materials you bought (reimbursement)', partnerShare: 'Partner share',
             totalEarned: 'Total earned', paidToYou: 'Paid to you', older: 'Older balance (before {d})', owed: 'THE COMPANY OWES YOU', credit: 'EXTRA PAID - CARRIED TO YOUR NEXT PAYMENT', settled: 'ALL SETTLED - NOTHING OWED', remainP: 'Remaining for this period', payPart: 'Part of one {t} payment', payToOld: '{a} went to the older balance', payOldOnly: 'Applied to the older balance, not counted in this period: {a}', bOwed: 'Company owes you', bCredit: 'Extra paid', bSettled: 'All settled',
             s1: 'You earned {E} this period and were paid {P}.', sOwed: 'The company still owes you {N}.', sOwedPrior: 'With your older balance of {O}, the company still owes you {N}.', sOwedPriorNeg: 'After deducting the {O} you owed the company, the company still owes you {N}.',
             sExtra: 'You were paid {X} more than you earned; the extra is carried to your next payment.', sSettled: 'Everything is settled.', sExtraPrior: 'Counting your older balance of {O}, you were paid {X} more than the company owed you; the extra is carried to your next payment.', sExtraAdv: 'Counting the {O} advance you already had, you were paid {X} more than you earned; the extra is carried to your next payment.', covers: 'Payments in this period were {X} more than this period\'s earnings; that extra covers your older balance of {O}.' },
-        ar: { title: 'تقرير الفني:', period: 'الفترة', to: 'إلى', issued: 'صدر في', lastPay: 'آخر دفعة', note: 'ملاحظة', beginning: 'البداية', today: 'النهارده', date: 'التاريخ', client: 'العميل', work: 'الشغل', earned: 'المكسب', materials: 'خامات', gas: 'بنزين', paid: 'المدفوع',
+        ar: { did: 'عمل إيه', hours: 'الساعات', hrs: 'س', pay: 'الأجر', otherItems: 'بنود تانية', paymentsH: 'الدفعات', amount: 'المبلغ', title: 'تقرير الفني:', period: 'الفترة', to: 'إلى', issued: 'صدر في', lastPay: 'آخر دفعة', note: 'ملاحظة', beginning: 'البداية', today: 'النهارده', date: 'التاريخ', client: 'العميل', work: 'الشغل', earned: 'المكسب', materials: 'خامات', gas: 'بنزين', paid: 'المدفوع',
             payment: 'دفعة', bonus: 'بونص', partner: 'شريك', noPay: 'يوم بدون أجر', summary: 'الملخص', wages: 'الأجور', materialsBought: 'خامات اشتريتها (تعويض)', partnerShare: 'نصيب الشراكة',
             totalEarned: 'إجمالي اللي كسبته', paidToYou: 'اللي اتدفعلك', older: 'رصيد قديم (قبل {d})', owed: 'الشركة مدينة لك بـ', credit: 'اتدفعلك زيادة - بتتحسب على دفعتك الجاية', settled: 'الحساب خالص - مفيش مستحقات', remainP: 'المتبقي في الفترة دي', payPart: 'جزء من دفعة واحدة إجمالي {t}', payToOld: '{a} راحت للرصيد القديم', payOldOnly: 'اتحسبت على الرصيد القديم ومش داخلة في الفترة دي: {a}', bOwed: 'الشركة مدينة لك', bCredit: 'اتدفعلك زيادة', bSettled: 'الحساب خالص',
             s1: 'كسبت {E} في الفترة دي واتدفعلك {P}.', sOwed: 'لسه ليك عند الشركة {N}.', sOwedPrior: 'مع رصيدك القديم {O}، لسه ليك عند الشركة {N}.', sOwedPriorNeg: 'بعد خصم {O} اللي كانت عليك للشركة، لسه ليك عند الشركة {N}.',
             sExtra: 'اتدفعلك {X} أكتر من اللي كسبته، والزيادة بتتحسب على دفعتك الجاية.', sSettled: 'الحساب خالص.', sExtraPrior: 'مع رصيدك القديم {O}، اتدفعلك {X} أكتر من اللي ليك عند الشركة، والزيادة بتتحسب على دفعتك الجاية.', sExtraAdv: 'بعد حساب المقدّم {O} اللي كنت واخده قبل كده، اتدفعلك {X} أكتر من اللي كسبته، والزيادة بتتحسب على دفعتك الجاية.', covers: 'المدفوع في الفترة دي أكتر من المكسب بـ {X}، والزيادة دي بتغطي رصيدك القديم {O}.' },
-        es: { title: 'Informe del técnico:', period: 'Periodo', to: 'a', issued: 'Emitido', lastPay: 'Último pago', note: 'Nota', beginning: 'inicio', today: 'hoy', date: 'Fecha', client: 'Cliente', work: 'Trabajo', earned: 'Ganado', materials: 'Materiales', gas: 'Gasolina', paid: 'Pagado',
+        es: { did: 'Qué hizo', hours: 'Horas', hrs: 'h', pay: 'Pago', otherItems: 'Otros conceptos', paymentsH: 'Pagos', amount: 'Monto', title: 'Informe del técnico:', period: 'Periodo', to: 'a', issued: 'Emitido', lastPay: 'Último pago', note: 'Nota', beginning: 'inicio', today: 'hoy', date: 'Fecha', client: 'Cliente', work: 'Trabajo', earned: 'Ganado', materials: 'Materiales', gas: 'Gasolina', paid: 'Pagado',
             payment: 'Pago', bonus: 'Bono', partner: 'socio', noPay: 'Día sin pago', summary: 'Resumen', wages: 'Salario', materialsBought: 'Materiales que usted compró (reembolso)', partnerShare: 'Participación de socio',
             totalEarned: 'Total ganado', paidToYou: 'Pagado a usted', older: 'Saldo anterior (antes de {d})', owed: 'LA EMPRESA LE DEBE', credit: 'PAGO DE MÁS - SE APLICA A SU PRÓXIMO PAGO', settled: 'CUENTA SALDADA - NO SE DEBE NADA', remainP: 'Pendiente de este periodo', payPart: 'Parte de un solo pago de {t}', payToOld: '{a} se aplicó al saldo anterior', payOldOnly: 'Aplicado al saldo anterior, no cuenta en este periodo: {a}', bOwed: 'La empresa le debe', bCredit: 'Pago de más', bSettled: 'Cuenta saldada',
             s1: 'Usted ganó {E} en este periodo y se le pagó {P}.', sOwed: 'La empresa aún le debe {N}.', sOwedPrior: 'Con su saldo anterior de {O}, la empresa aún le debe {N}.', sOwedPriorNeg: 'Después de descontar los {O} que usted debía a la empresa, la empresa aún le debe {N}.',
@@ -8278,7 +8312,23 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
     function getTechRepNote(name) { try { return localStorage.getItem('tw_trn_' + name) || ''; } catch (e) { return ''; } }
     function setTechRepNote(name, v) { try { if (String(v).trim()) localStorage.setItem('tw_trn_' + name, v); else localStorage.removeItem('tw_trn_' + name); } catch (e) {} }
     function setTechRepLang(name, v) { try { localStorage.setItem('tw_trl_' + name, v); } catch (e) {} }
-    async function printTechnicianReport(techName) {
+    // One button, two reports: the full one (unchanged) or the simple one for the technician.
+    function printTechnicianReport(techName) {
+        let m = document.getElementById('techRepChoiceModal');
+        if (!m) { m = document.createElement('div'); m.id = 'techRepChoiceModal'; document.body.appendChild(m); }
+        m.style.cssText = 'position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:10060; display:flex; justify-content:center; align-items:center;';
+        m.innerHTML = '<div style="background:var(--card-dark); color:var(--text-main); border:1px solid var(--border-color); border-radius:14px; width:92%; max-width:420px; padding:20px;">' +
+            '<div style="font-weight:800; font-size:1.05rem; margin-bottom:14px; text-align:center;">' + escHtml(t('repChoiceTitle')) + '</div>' +
+            '<button class="secondary" onclick="pickTechReport(\'' + jsArg(techName) + '\', \'full\')" style="display:block; width:100%; padding:12px; margin-bottom:10px; text-align:start;"><b>' + escHtml(t('repChoiceFull')) + '</b><div style="font-size:0.78rem; opacity:0.8; margin-top:3px;">' + escHtml(t('repChoiceFullSub')) + '</div></button>' +
+            '<button class="secondary" onclick="pickTechReport(\'' + jsArg(techName) + '\', \'simple\')" style="display:block; width:100%; padding:12px; margin-bottom:14px; text-align:start; background:#0ea5e9;"><b>' + escHtml(t('repChoiceSimple')) + '</b><div style="font-size:0.78rem; opacity:0.9; margin-top:3px;">' + escHtml(t('repChoiceSimpleSub')) + '</div></button>' +
+            '<div style="text-align:center;"><button class="secondary" onclick="document.getElementById(\'techRepChoiceModal\').style.display=\'none\'" style="padding:8px 22px;">' + escHtml(t('repChoiceCancel')) + '</button></div></div>';
+    }
+    function pickTechReport(techName, mode) {
+        const m = document.getElementById('techRepChoiceModal'); if (m) m.style.display = 'none';
+        runTechnicianReport(techName, mode);
+    }
+    async function runTechnicianReport(techName, mode) {
+        const simple = mode === 'simple';
         // The AI step below can take a few seconds; open the tab now (while the tap still counts) so the phone doesn't block it later.
         let preWin = null;
         // On phones a blank pre-opened tab can't be pointed at the PDF afterwards (it stays about:blank), so there we skip it
@@ -8347,7 +8397,7 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
                 } else if (j.dailyManual) {
                     // Already one $ amount per actual day — each gets its own row as-is.
                     j.dailyEntries.forEach(e => {
-                        rows.push({ date: e.date, client: j.job.clientName || '', work: jobWorkSummary(j.job), wjobId: j.job.id, type: techTypeLabel(j.tech.type), dues: round2(parseVal(e.amount)), materials: null, paid: null, remaining: null });
+                        rows.push({ date: e.date, client: j.job.clientName || '', work: jobWorkSummary(j.job), wjobId: j.job.id, type: techTypeLabel(j.tech.type), dues: round2(parseVal(e.amount)), materials: null, paid: null, remaining: null, dnote: e.note || '', tFrom: e.from || '', tTo: e.to || '' });
                     });
                 } else if (j.isPercentPeriod) {
                     rows.push({ date: j.job.startDate || '', client: j.job.clientName || '', work: jobWorkSummary(j.job), wjobId: j.job.id, type: techTypeLabel(j.tech.type), dues: wageOnly, materials: null, paid: null, remaining: null });
@@ -8439,6 +8489,11 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
             rows.forEach(r => { if (r.wjobId && sums[r.wjobId]) r.work = sums[r.wjobId]; });
         } catch (e) { /* keep the plain trimmed description */ }
 
+        // Simple report only: a day with no note typed on the technician's own day line falls back to the note on that day's schedule entry.
+        if (simple) rows.forEach(r => {
+            if (r.dnote || !r.wjobId || !/^\d{4}-\d{2}-\d{2}$/.test(r.date || '') || !r.type || r.type === '-' || r.type === 'Partner') return;
+            try { const jb = savedJobs.find(x => x.id === r.wjobId); const se = jb ? getScheduleEntries(jb).find(e => e.date === r.date && e.note) : null; if (se) r.dnote = se.note; } catch (e) {}
+        });
         // One row per day: if he worked on several jobs the same day, they become ONE row ("Job A + Job B"),
         // with the amounts added. Payments, bonuses and materials keep their own rows. Totals are not affected.
         {
@@ -8447,14 +8502,18 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
                 const isWage = r.type && r.type !== '-' && r.type !== 'Partner' && /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') && r.dues !== null && r.dues !== undefined;
                 if (!isWage) { merged.push(r); return; }
                 const m = byDate[r.date];
-                if (!m) { const c = Object.assign({}, r, { _cl: [r.client], _wk: [r.work] }); byDate[r.date] = c; merged.push(c); return; }
+                if (!m) { const c = Object.assign({}, r, { _cl: [r.client], _wk: [r.work], _dn: [r.dnote], _tf: [r.tFrom], _tt: [r.tTo] }); byDate[r.date] = c; merged.push(c); return; }
                 m.dues = round2((m.dues || 0) + (r.dues || 0));
                 if (r.gas !== null && r.gas !== undefined) m.gas = round2((m.gas || 0) + r.gas);
                 if (r.gasNote && !m.gasNote) m.gasNote = r.gasNote;
                 if (r.client && !m._cl.includes(r.client)) m._cl.push(r.client);
                 if (r.work && !m._wk.includes(r.work)) m._wk.push(r.work);
+                if (r.dnote && !m._dn.includes(r.dnote)) m._dn.push(r.dnote);
+                m._tf.push(r.tFrom); m._tt.push(r.tTo);
             });
-            merged.forEach(m => { if (m._cl) { m.client = m._cl.filter(Boolean).join(' + '); m.work = m._wk.filter(Boolean).join(' + '); delete m._cl; delete m._wk; } });
+            merged.forEach(m => { if (m._cl) { m.client = m._cl.filter(Boolean).join(' + '); m.work = m._wk.filter(Boolean).join(' + ');
+                m.dnote = m._dn.filter(Boolean).join(' + '); m.tFrom = m._tf.filter(Boolean).sort()[0] || ''; m.tTo = m._tt.filter(Boolean).sort().slice(-1)[0] || '';
+                delete m._cl; delete m._wk; delete m._dn; delete m._tf; delete m._tt; } });
             rows.length = 0; merged.forEach(m => rows.push(m));
         }
 
@@ -8518,7 +8577,7 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
             doc.setTextColor(0, 0, 0);
         }
 
-        doc.autoTable({
+        if (!simple) doc.autoTable({
             head: headersK, body: dataK, startY: 51, theme: 'grid',
             styles: { fontSize: 8.5, cellPadding: 1.8, halign: 'center', lineColor: [210, 215, 222] },
             columnStyles: colStyles,
@@ -8553,6 +8612,62 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
             }
         });
 
+
+        // ---- SIMPLE technician report: day rows (date / job / what he did / hours / pay), then other items, then payments. Same numbers as the full report. ----
+        if (simple) {
+            const hmin = v => { const mm = /^(\d{1,2}):(\d{2})/.exec(v || ''); return mm ? (+mm[1]) * 60 + (+mm[2]) : null; };
+            const fmtT = v => { const x = hmin(v); if (x === null) return ''; let hh = Math.floor(x / 60); const mi = x % 60; const pm = hh >= 12; hh = hh % 12 || 12; return hh + ':' + String(mi).padStart(2, '0') + ' ' + (RL === 'ar' ? (pm ? 'م' : 'ص') : (pm ? 'PM' : 'AM')); };
+            const hoursTxt = r => {
+                const a = hmin(r.tFrom), b = hmin(r.tTo);
+                if (a !== null && b !== null) { const dur = Math.round(((b - a + 1440) % 1440) / 60 * 100) / 100; return fmtT(r.tFrom) + ' - ' + fmtT(r.tTo) + ' (' + dur + ' ' + D.hrs + ')'; }
+                return a !== null ? fmtT(r.tFrom) : (b !== null ? fmtT(r.tTo) : '-');
+            };
+            const stbl = (head, body, startY, widths) => {
+                const ord = head.map((_, i) => i); if (RTL) ord.reverse();
+                const cs = {}; ord.forEach((oi, di) => { if (widths[oi]) cs[di] = { cellWidth: widths[oi] }; });
+                doc.autoTable({
+                    head: [ord.map(i => head[i])], body: body.map(r => ord.map(i => r[i])), startY, theme: 'grid',
+                    styles: { fontSize: 9, cellPadding: 1.8, halign: 'center', lineColor: [210, 215, 222] }, columnStyles: cs,
+                    headStyles: { fillColor: [226, 232, 240], textColor: [30, 41, 59], fontStyle: 'bold' },
+                    didParseCell: function(cd) { if (containsArabic(String(cd.cell.raw ?? ''))) cd.cell.text = ['']; },
+                    didDrawCell: function(cd) {
+                        const text = String(cd.cell.raw ?? ''); if (!text || !containsArabic(text)) return;
+                        const head2 = cd.section === 'head';
+                        doc.setFillColor(...(head2 ? [226, 232, 240] : [255, 255, 255])); doc.rect(cd.cell.x, cd.cell.y, cd.cell.width, cd.cell.height, 'F');
+                        doc.setDrawColor(210, 215, 222); doc.rect(cd.cell.x, cd.cell.y, cd.cell.width, cd.cell.height);
+                        const img = textToImage(bidiNum(text)); const pad = 1;
+                        let tH = cd.cell.height - pad * 2, tW = tH * img.aspect;
+                        if (tW > cd.cell.width - pad * 2) { tW = cd.cell.width - pad * 2; tH = tW / img.aspect; }
+                        doc.addImage(img.dataUrl, 'PNG', cd.cell.x + (cd.cell.width - tW) / 2, cd.cell.y + (cd.cell.height - tH) / 2, tW, tH);
+                    }
+                });
+            };
+            const gapAfter = () => { let yy = doc.lastAutoTable.finalY + 9; if (yy > 262) { doc.addPage(); yy = 20; } return yy; };
+            const dayRows = rows.filter(r => r.type && r.type !== '-' && r.dues !== null && r.dues !== undefined);
+            const itemRows = [];
+            rows.forEach(r => {
+                if (r.gas !== null && r.gas !== undefined && r.gas > 0.005) itemRows.push([r.date, D.gas + (r.client && r.type !== '-' ? ' - ' + trClient(r.client) : (r.client && r.client !== '-' ? ' - ' + r.client : '')) + (r.gasNote ? ': ' + r.gasNote : ''), money(r.gas)]);
+                if (r.materials !== null && r.materials !== undefined) itemRows.push([r.date, trClient(r.client), money(r.materials)]);
+                if ((!r.type || r.type === '-') && r.dues !== null && r.dues !== undefined && r.paid === null) itemRows.push([r.date, trClient(r.client), money(r.dues)]);
+            });
+            const payRows = rows.filter(r => r.paid !== null && r.paid !== undefined).map(r => [r.date, trClient(r.client), money(r.paid)]);
+            let started = false;
+            if (dayRows.length) {
+                stbl([D.date, D.client, D.did, D.hours, D.pay],
+                    dayRows.map(r => [r.date, trClient(r.client), (r.dnote || r.work || '') + (r.dues === 0 ? ((r.dnote || r.work) ? ' | ' : '') + D.noPay : ''), hoursTxt(r), money(r.dues)]),
+                    51, [23, 40, 57, 40, 22]);
+                started = true;
+            }
+            if (itemRows.length) {
+                let yy = started ? gapAfter() : 51;
+                stbl([D.date, D.otherItems, D.amount], itemRows, yy - 3, [23, 125, 34]); started = true;
+            }
+            if (payRows.length) {
+                let yy = started ? gapAfter() : 51;
+                stbl([D.date, D.paymentsH, D.amount], payRows, yy - 3, [23, 125, 34]);
+            }
+        }
+
         // ---- Closing section: small summary table, one big final box, a short plain-language note ----
         let y = doc.lastAutoTable.finalY + 9;
         const need = h => { if (y + h > 282) { doc.addPage(); y = 20; } };
@@ -8562,6 +8677,7 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
             const lp = pays[pays.length - 1];
             if (lp) { putTxt(D.lastPay + ': ' + (lp.date || '') + '  ·  $' + techPayGroupOf(lp).reduce((s, q) => s + parseVal(q.amount), 0).toFixed(2), RTL ? 196 : 14, y - 2, { size: 9.5, italic: true, align: RTL ? 'r' : 'l', color: [71, 85, 105] }); y += 6; }
         }
+        if (!simple) {
         putTxt(D.summary, RTL ? 196 : 14, y, { size: 11, bold: true, align: RTL ? 'r' : 'l', color: [71, 85, 105] });
         const sRows = [];
         // Wages row also says how many different days he worked (days with pay, each date counted once).
@@ -8602,8 +8718,9 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
                 putTxt(lab, cd.cell.x + cd.cell.width - 2.5, cd.cell.y + cd.cell.height / 2 + 1.6, { size: 10.5, align: 'r', color: col, bold: kind === 'sub' || kind === 'prior', maxW: cd.cell.width - 5 });
             }
         });
+        }
 
-        y = doc.lastAutoTable.finalY + 7; need(40);
+        y = simple ? y + 4 : doc.lastAutoTable.finalY + 7; need(40);
         const owedPos = netOwed > 0.005, extra = netOwed < -0.005;
         const finLabel = owedPos ? D.owed : (extra ? D.credit : D.settled);
         const fc = owedPos ? [185, 28, 28] : [21, 128, 61];
@@ -17335,9 +17452,10 @@ ${closeBtnHtml}
                     // disappearing from the period as if he never worked it.
                     const scheduledDates = Array.from(new Set(entries.filter(e => (e.team || []).includes(tech.name)).map(e => e.date)));
                     const byDate = {};
-                    dailyEntries.forEach(e => { byDate[e.date] = round2((byDate[e.date] || 0) + parseVal(e.amount)); });
+                    const dayMeta = {};   // what he did + hours for that day (only used by the simple technician report)
+                    dailyEntries.forEach(e => { byDate[e.date] = round2((byDate[e.date] || 0) + parseVal(e.amount)); const mm = dayMeta[e.date] = dayMeta[e.date] || { note: '', from: '', to: '' }; if (e.note && !mm.note) mm.note = e.note; if (e.from && !mm.from) mm.from = e.from; if (e.to && !mm.to) mm.to = e.to; });
                     scheduledDates.forEach(d => { if (!(d in byDate)) byDate[d] = 0; });
-                    const allDaily = Object.keys(byDate).sort().map(date => ({ date, amount: byDate[date] }));
+                    const allDaily = Object.keys(byDate).sort().map(date => ({ date, amount: byDate[date], note: (dayMeta[date] || {}).note || '', from: (dayMeta[date] || {}).from || '', to: (dayMeta[date] || {}).to || '' }));
                     const countedDaily = allDaily.filter(e => (!dateFrom || e.date >= dateFrom) && (!dateTo || e.date <= dateTo));
                     const dailyDues = round2(countedDaily.reduce((s, e) => s + parseVal(e.amount), 0));
                     if (hasDateFilter && countedDaily.length === 0 && reimbSum <= 0.005) return;
@@ -17415,6 +17533,48 @@ ${closeBtnHtml}
         const who = techPayWho(p);
         if (who) out += `<div class="ag-meta">${escHtml(t('techPayWhoLine').replace('{who}', who))}</div>`;
         return out;
+    }
+    // Read-only list of every payment the app split into parts (or counted on a different date than it was paid),
+    // for ALL technicians and all dates, so the owner can see exactly which ones to merge back into one payment.
+    function openSplitPaymentsAudit() {
+        const base = x => String(x || '').replace(/-b$/, '');
+        const seen = new Set(), groups = [];
+        const sorted = techPayments.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.at || '').localeCompare(String(b.at || '')));
+        sorted.forEach(p => {
+            if (seen.has(p)) return;
+            let grp = techPayGroupOf(p);
+            const t0 = Date.parse(base(p.at));
+            // parts created in the same click (same technician, recorded within 3 seconds) even if their dates were edited later
+            techPayments.forEach(q => { if (q !== p && q.name === p.name && q.at && p.at && Math.abs(Date.parse(base(q.at)) - t0) < 3000 && !grp.includes(q)) grp = grp.concat([q]); });
+            grp.forEach(q => seen.add(q));
+            const moved = grp.some(q => q.settleDate && q.settleDate !== q.date);
+            if (grp.length > 1 || moved) groups.push({ grp: grp.slice().sort((a, b) => String(a.at || '').localeCompare(String(b.at || ''))), split: grp.length > 1 });
+        });
+        let h = '<div style="font-weight:700; font-size:1.05rem; margin-bottom:6px;">' + escHtml(t('splitAuditTitle')) + '</div>';
+        h += '<div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px;">' + escHtml(t('splitAuditHow')) + '</div>';
+        if (!groups.length) h += '<div style="padding:14px;">' + escHtml(t('splitAuditNone')) + '</div>';
+        else {
+            h += '<div style="margin-bottom:10px;">' + escHtml(t('splitAuditCount')) + ': <b>' + groups.length + '</b></div>';
+            groups.forEach(g => {
+                const total = g.grp.reduce((s, q) => s + parseVal(q.amount), 0);
+                const first = g.grp[0];
+                h += '<div style="border:1px solid var(--border-color); border-radius:10px; padding:10px 12px; margin-bottom:10px;">' +
+                    '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;"><b>' + escHtml(first.name || '') + '</b><span dir="ltr">' + escHtml(first.date || '') + '</span></div>' +
+                    '<div style="margin:4px 0;">' + escHtml(t('splitAuditTotal')) + ': <b style="color:#34d399;">$' + total.toFixed(2) + '</b>' + (first.note ? ' · ' + escHtml(first.note) : '') +
+                    ' <span style="font-size:0.75rem; color:#60a5fa;">(' + escHtml(g.split ? t('splitAuditSplit') : t('splitAuditMoved')) + ')</span></div>';
+                g.grp.forEach(q => {
+                    const who = techPayWho(q);
+                    h += '<div class="ag-meta" style="padding-inline-start:10px;">• <b dir="ltr">$' + parseVal(q.amount).toFixed(2) + '</b> — ' + escHtml(q.date || '') + ' · ' + escHtml(t('splitAuditCountsIn')) + ' <span dir="ltr">' + escHtml(q.settleDate || q.date || '') + '</span>' +
+                        (who ? ' · ' + escHtml(who) : '') + (q.at ? ' · <span dir="ltr">' + escHtml(String(q.at).slice(0, 16).replace('T', ' ')) + '</span>' : '') + '</div>';
+                });
+                h += '</div>';
+            });
+        }
+        let m = document.getElementById('splitAuditModal');
+        if (!m) { m = document.createElement('div'); m.id = 'splitAuditModal'; document.body.appendChild(m); }
+        m.style.cssText = 'position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:10050; display:flex; justify-content:center; align-items:center;';
+        m.innerHTML = '<div style="background:var(--card-dark); color:var(--text-main); border:1px solid var(--border-color); border-radius:14px; width:94%; max-width:640px; max-height:88vh; overflow-y:auto; padding:20px;">' + h +
+            '<div style="text-align:center; margin-top:8px;"><button class="secondary" onclick="document.getElementById(\'splitAuditModal\').style.display=\'none\'" style="padding:8px 22px;">' + escHtml(t('splitAuditClose')) + '</button></div></div>';
     }
     function techPaymentsInPeriod(name, dateFrom, dateTo) {
         return techPayments.filter(p => {
