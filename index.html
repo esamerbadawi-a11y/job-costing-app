@@ -18980,6 +18980,8 @@ ${closeBtnHtml}
         waSave: { ar: 'إنشاء الحساب', en: 'Create account' }, waCancel: { ar: 'إلغاء', en: 'Cancel' },
         waBadEmail: { ar: 'اكتب إيميل صحيح.', en: 'Enter a valid email.' }, waShortPw: { ar: 'الباسورد لازم يكون 6 حروف على الأقل.', en: 'Password must be at least 6 characters.' },
         waExists: { ar: 'الإيميل ده عنده حساب بالفعل. لو العامل نسي الباسورد استخدم "رابط تغيير الباسورد".', en: 'That email already has an account. If the worker forgot the password, use "Password reset link".' },
+        waLinkAsk: { ar: 'الإيميل {e} عنده تسجيل دخول موجود بالفعل في Firebase (أو الإنشاء مقفول). تربطه بالعامل ده؟\nهيتسجل للعامل فقط، والباسورد يفضل زي ما هو في Firebase.', en: 'The email {e} already has a login in Firebase (or sign-up is closed). Link it to this worker?\nOnly the worker record is saved; the password stays as it is in Firebase.' },
+        waLinked: { ar: 'تم ربط الحساب.\nالإيميل: {e}\nالباسورد هو اللي متسجل في Firebase بالفعل (مش اللي كتبته هنا).\nخلّي العامل يعمل Log out ويدخل تاني.', en: 'Account linked.\nEmail: {e}\nThe password is the one already set in Firebase (not the one typed here).\nAsk the worker to log out and sign in again.' },
         waDone: { ar: 'تم إنشاء الحساب.\nالإيميل: {e}\nالباسورد: {p}\nابعتهم للعامل. هو يغيّر الباسورد من تطبيقه.', en: 'Account created.\nEmail: {e}\nPassword: {p}\nSend them to the worker. They change the password inside the app.' },
         waNoTech: { ar: 'مفيش فنيين مسجلين. ضيف فني من صفحة بيانات الفنيين الأول.', en: 'No workers registered yet. Add a worker in Worker data first.' },
         waResetNote: { ar: 'لو العامل نسي الباسورد وإنت عايز تحط واحد جديد بنفسك: امسح حسابه من Firebase (Authentication)، وبعدين اعمله دخول من هنا بباسورد جديد.', en: 'To set a new password yourself for a worker who forgot it: delete their user in Firebase (Authentication), then create the login here again with a new password.' }
@@ -19021,17 +19023,25 @@ ${closeBtnHtml}
         var email = ($('waEmail').value || '').trim().toLowerCase(), pw = $('waPass').value || '', lang = $('waLang').value || 'es', tech = waForm.tech;
         if (!/^\S+@\S+\.\S+$/.test(email)) { alert(tw('waBadEmail')); return; }
         if (pw.length < 6) { alert(tw('waShortPw')); return; }
-        var app = firebase.initializeApp(firebaseConfig, 'tw-sec-' + (++appN) + '-' + Date.now());
+        var app = firebase.initializeApp(firebaseConfig, 'tw-sec-' + (++appN) + '-' + Date.now()), linkedOnly = false;
         try {
             try { await app.auth().createUserWithEmailAndPassword(email, pw); }
-            catch (e) { if (e && e.code === 'auth/email-already-in-use') { alert(tw('waExists')); return; } alert(tw('accFail') + ' (' + errTxt(e) + ')'); return; }
+            catch (e) {
+                // The login can already exist in Firebase (made by hand, or sign-up is closed) while this worker has NO record in the app yet —
+                // that is exactly the "Your account is not ready yet" case. Offer to link it: only the worker record is written, the password stays as it is.
+                var existsCode = e && (e.code === 'auth/email-already-in-use' || e.code === 'auth/admin-restricted-operation');
+                var hasRec = workerAccounts[email] && workerAccounts[email].authCreated;
+                if (existsCode && !hasRec) { if (!confirm(tw('waLinkAsk').replace('{e}', email))) return; linkedOnly = true; }
+                else if (e && e.code === 'auth/email-already-in-use') { alert(tw('waExists')); return; }
+                else { alert(tw('accFail') + ' (' + errTxt(e) + ')'); return; }
+            }
             var old = workerAccountForTech(tech);
             if (old && old.email && old.email !== email) await WORKER_ACCOUNTS.doc(old.email).set({ active: false, updatedAt: Date.now() }, { merge: true });
             var prev = workerAccounts[email] || {};
             var office = ((companyProfile && companyProfile.phones) || [])[0] || '';
             await WORKER_ACCOUNTS.doc(email).set({ email: email, tech: tech, region: prev.region || (old && old.region) || '', lang: lang, active: true, officePhone: office, authCreated: true, authCreatedAt: Date.now(), updatedAt: Date.now() }, { merge: true });
             waForm = null;
-            alert(tw('waDone').replace('{e}', email).replace('{p}', pw));
+            alert((linkedOnly ? tw('waLinked') : tw('waDone')).replace('{e}', email).replace('{p}', pw));
             setTimeout(renderWAcc, 400);
         } catch (e) { alert(tw('accFail') + ' (' + errTxt(e) + ')'); }
         finally { try { await app.auth().signOut(); } catch (e) {} try { await app.delete(); } catch (e) {} }
