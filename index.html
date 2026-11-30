@@ -14009,7 +14009,9 @@ ${withPrintScript ? `<script>window.onload = function(){ setTimeout(function(){ 
         plan.forEach(p => { p.id = p.done ? p.baseId + '_r' + Date.now().toString(36) : p.baseId; p.role = (!multi || p.email === leadEmail) ? 'lead' : 'helper'; });
         const groupId = multi ? 'g' + Date.now().toString(36) : '';
         // Opened during the click itself, so phones don't block the WhatsApp window that opens a moment later.
-        const win = multi ? null : window.open('about:blank', '_blank');
+        // On a phone no blank window is opened at all: WhatsApp is opened straight from this page once everything is saved.
+        const isPhone = /iPhone|iPad|Android/i.test(navigator.userAgent);
+        const win = (multi || isPhone) ? null : window.open('about:blank', '_blank');
         const btn = document.getElementById('swGoBtn');
         btn.disabled = true; btn.textContent = t('wkTranslating');
         let tri = { en: instr, es: instr, ar: instr };
@@ -14056,7 +14058,7 @@ ${withPrintScript ? `<script>window.onload = function(){ setTimeout(function(){ 
         };
         if (!multi) {
             const wa = buildWa(plan[0]);
-            if (win && /iPhone|iPad|Android/i.test(navigator.userAgent)) { try { win.close(); } catch (e) {} location.href = wa.url; }
+            if (isPhone) { try { navigator.clipboard.writeText(wa.msg); } catch (e) {} closeSendWorkerModal(); showToast(t('wkSentOk')); location.href = wa.url; return; }
             else if (win) { win.location.href = wa.url; }
             else { try { navigator.clipboard.writeText(wa.msg); } catch (e) {} showToast(t('wkPopupBlocked')); }
             closeSendWorkerModal();
