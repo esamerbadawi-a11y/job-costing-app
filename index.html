@@ -2564,6 +2564,7 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         promptEnterGeminiKey: { ar: 'الصق مفتاح Gemini API بتاعك هنا (من aistudio.google.com):', en: 'Paste your Gemini API key here (from aistudio.google.com):' },
         resetAiKeyBtn: { ar: '🔑 تغيير مفتاح الـ AI', en: '🔑 Change AI Key' },
         alertAiKeyReset: { ar: 'تم مسح المفتاح. المرة الجاية هيطلب منك تلصقه تاني.', en: "Key cleared. It'll ask you to paste it again next time." },
+        aiBusyMsg: { ar: 'سيرفر الذكاء الاصطناعي عليه ضغط دلوقتي وجرّبنا كذا موديل. استنى دقيقة وجرّب تاني.', en: 'The AI service is very busy right now (we tried several models). Wait a minute and try again.' },
         alertAiFailed: { ar: 'حصل خطأ في الاتصال بالـ AI.', en: 'Error contacting the AI.' },
         voiceScopeBtn: { ar: 'سجّل بصوتك', en: 'Record Voice' },
         photoScopeBtn: { ar: 'أضف صورة', en: 'Add Photo' },
@@ -6339,28 +6340,39 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         let ai;
         try { ai = await withTimeout(getGenAIClient(apiKey), AI_TIMEOUT_MS, 'aiStageSdk'); } catch (e) { throw fail(e, 'aiStageSdk'); }
 
-        const MAX_ATTEMPTS = 3; // 1 try + up to 2 retries
-        let response, lastErr;
-        for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-            try {
-                // Ask the model to think only a little (short messages don't need long reasoning, which is what made it slow).
-                // If this model doesn't accept that setting, the same request is sent once more without it.
+        // Busy-server protection: each model gets 3 quick tries; if the server is still "high demand" (503/429) or the model name is
+        // not available to this key, the next model in the list is tried. Only when ALL of them are busy does the user see a (friendly) message.
+        const MODELS = [GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite'].filter((m, i, arr) => arr.indexOf(m) === i);
+        const isModelMissing = e => /\b404\b|NOT_FOUND|not found|not supported/i.test((e && e.message) || '');
+        let response, lastErr, allBusy = true;
+        modelLoop:
+        for (let mi = 0; mi < MODELS.length; mi++) {
+            const model = MODELS[mi];
+            for (let attempt = 1; attempt <= 3; attempt++) {
                 try {
-                    response = await withTimeout(ai.models.generateContent({ model: GEMINI_MODEL, contents, config: { thinkingConfig: { thinkingLevel: 'low' } } }), AI_TIMEOUT_MS, 'aiStageModel');
-                } catch (e0) {
-                    if (/thinking|INVALID_ARGUMENT|\b400\b/i.test((e0 && e0.message) || '') && !isRetryableAiError(e0)) {
-                        response = await withTimeout(ai.models.generateContent({ model: GEMINI_MODEL, contents }), AI_TIMEOUT_MS, 'aiStageModel');
-                    } else throw e0;
+                    // Ask the model to think only a little (short messages don't need long reasoning, which is what made it slow).
+                    // If this model doesn't accept that setting, the same request is sent once more without it.
+                    try {
+                        response = await withTimeout(ai.models.generateContent({ model, contents, config: { thinkingConfig: { thinkingLevel: 'low' } } }), AI_TIMEOUT_MS, 'aiStageModel');
+                    } catch (e0) {
+                        if (/thinking|INVALID_ARGUMENT|\b400\b/i.test((e0 && e0.message) || '') && !isRetryableAiError(e0)) {
+                            response = await withTimeout(ai.models.generateContent({ model, contents }), AI_TIMEOUT_MS, 'aiStageModel');
+                        } else throw e0;
+                    }
+                    lastErr = null;
+                    break modelLoop;
+                } catch (e) {
+                    lastErr = e;
+                    if (isRetryableAiError(e)) { if (attempt < 3) { await aiSleep(attempt * 1500); continue; } break; } // still busy -> next model
+                    if (isModelMissing(e) && mi < MODELS.length - 1) break;                                          // this model is not available -> next model
+                    allBusy = false; break modelLoop;                                                                  // real error (key, bad request...) -> stop
                 }
-                lastErr = null;
-                break;
-            } catch (e) {
-                lastErr = e;
-                if (attempt < MAX_ATTEMPTS && isRetryableAiError(e)) { await aiSleep(attempt * 1200); continue; }
-                break;
             }
         }
-        if (lastErr) throw fail(lastErr, 'aiStageModel');
+        if (lastErr) {
+            if (allBusy && isRetryableAiError(lastErr)) throw new Error(t('aiBusyMsg'));
+            throw fail(lastErr, 'aiStageModel');
+        }
         const text = response && response.text;
         if (!text) throw new Error(`[${t('aiStageModel')}] ${t('aiEmptyMsg')}`);
         return text.trim();
@@ -8490,6 +8502,14 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         } catch (e) { /* keep the plain trimmed description */ }
 
         // Simple report only: a day with no note typed on the technician's own day line falls back to the note on that day's schedule entry.
+        const wkEmails = Object.values(workerAccounts || {}).filter(a => a && a.tech === techName && a.email).map(a => String(a.email).toLowerCase());
+        const wkMine = x => !!x && x.role !== 'handedOver' && (x.tech === techName || (x.workerEmail && wkEmails.includes(String(x.workerEmail).toLowerCase())));
+        const wkDay = x => x.entryDate || (x.arrivedAt ? isoDate(new Date(x.arrivedAt)) : '');
+        // Simple report: if he left a note on his own screen for that job and day, it is used before the schedule note.
+        if (simple) rows.forEach(r => {
+            if (r.dnote || !r.wjobId || !/^\d{4}-\d{2}-\d{2}$/.test(r.date || '') || !r.type || r.type === '-' || r.type === 'Partner') return;
+            try { const wn = (workerTasks || []).find(x => wkMine(x) && x.note && String(x.note).trim() && x.refId === r.wjobId && wkDay(x) === r.date); if (wn) r.dnote = String(wn.note).trim(); } catch (e) {}
+        });
         if (simple) rows.forEach(r => {
             if (r.dnote || !r.wjobId || !/^\d{4}-\d{2}-\d{2}$/.test(r.date || '') || !r.type || r.type === '-' || r.type === 'Partner') return;
             try { const jb = savedJobs.find(x => x.id === r.wjobId); const se = jb ? getScheduleEntries(jb).find(e => e.date === r.date && e.note) : null; if (se) r.dnote = se.note; } catch (e) {}
@@ -8617,7 +8637,27 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         if (simple) {
             const hmin = v => { const mm = /^(\d{1,2}):(\d{2})/.exec(v || ''); return mm ? (+mm[1]) * 60 + (+mm[2]) : null; };
             const fmtT = v => { const x = hmin(v); if (x === null) return ''; let hh = Math.floor(x / 60); const mi = x % 60; const pm = hh >= 12; hh = hh % 12 || 12; return hh + ':' + String(mi).padStart(2, '0') + ' ' + (RL === 'ar' ? (pm ? 'م' : 'ص') : (pm ? 'PM' : 'AM')); };
-            const hoursTxt = r => {
+            // Arrival / departure come from the worker's own screen (workerTasks) first; manual from/to is the fallback.
+            const hhmm = ms => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+            const autoTimes = date => {
+                let A = 0, B = 0, open = false;
+                (workerTasks || []).forEach(x => {
+                    if (!wkMine(x) || !x.arrivedAt || isoDate(new Date(x.arrivedAt)) !== date) return;
+                    if (!A || x.arrivedAt < A) A = x.arrivedAt;
+                    let end = x.doneAt || 0;
+                    if (!end && x.pausedUntil) { // postponed: leaving time = his last real action on the task
+                        (x.events || []).forEach(ev => { if (ev && ev.t && ev.t > x.arrivedAt && !['sent', 'edited'].includes(ev.k) && ev.t > end) end = ev.t; });
+                        if (!end) end = x.updatedAt || 0;
+                    }
+                    if (end && isoDate(new Date(end)) === date) { if (end > B) B = end; } else open = true; // never pressed Finished/Postponed
+                });
+                return { from: A ? hhmm(A) : '', to: B ? hhmm(B) : '', open: open && !B };
+            };
+            const hoursTxt = r0 => {
+                const au = (/^\d{4}-\d{2}-\d{2}$/.test(r0.date || '')) ? autoTimes(r0.date) : { from: '', to: '' };
+                const r = { tFrom: au.from || r0.tFrom, tTo: au.to || r0.tTo };
+                // He arrived but never pressed Finished/Postponed and nothing was typed by hand: show arrival and "?" instead of guessing.
+                if (au.open && !au.to && !r0.tTo && au.from) return fmtT(au.from) + ' - ?';
                 const a = hmin(r.tFrom), b = hmin(r.tTo);
                 if (a !== null && b !== null) { const dur = Math.round(((b - a + 1440) % 1440) / 60 * 100) / 100; return fmtT(r.tFrom) + ' - ' + fmtT(r.tTo) + ' (' + dur + ' ' + D.hrs + ')'; }
                 return a !== null ? fmtT(r.tFrom) : (b !== null ? fmtT(r.tTo) : '-');
