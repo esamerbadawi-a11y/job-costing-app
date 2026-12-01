@@ -4771,6 +4771,25 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         alert(t('alertJobSaveFailed') + ' (' + (msg || 'unknown error') + ')');
     }
 
+    // Returns true (and offers a reload) when the error is the dead-Firestore-client one, so callers can skip their generic message.
+    function handleTerminated(err) {
+        const msg = (err && err.message) ? err.message : '';
+        if (!msg.includes('already been terminated')) return false;
+        if (confirm(t('alertFirestoreTerminated'))) location.reload();
+        return true;
+    }
+    // Coming back to the app after a long time in the background: check the connection quietly, and offer a reload BEFORE a save fails.
+    (function () {
+        let hiddenAt = 0, checking = false;
+        document.addEventListener('visibilitychange', async () => {
+            if (document.hidden) { hiddenAt = Date.now(); return; }
+            if (!hiddenAt || Date.now() - hiddenAt < 5 * 60 * 1000 || checking) return;
+            checking = true;
+            try { await db.collection('workerAccounts').limit(1).get(); } catch (e) { handleTerminated(e); }
+            checking = false;
+        });
+    })();
+
     // Visits scheduled on one day (Weekly Board entries), earliest first.
     function getAgendaForDay(dateStr) {
         const pairs = [];
@@ -6335,35 +6354,37 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
     function aiSleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
     // One place that talks to the AI. If it fails or takes too long, the error says WHICH step (loading the library, or the model's answer).
-    async function aiGenerate(apiKey, contents) {
+    async function aiGenerate(apiKey, contents, opts) {
+        opts = opts || {}; const TMO = opts.timeout || AI_TIMEOUT_MS, TRIES = opts.tries || 3;
         const fail = (e, stageKey) => { const m = (e && e.message) ? e.message : String(e); return new Error(m.startsWith('[') ? m : `[${t(stageKey)}] ${m}`); };
         let ai;
         try { ai = await withTimeout(getGenAIClient(apiKey), AI_TIMEOUT_MS, 'aiStageSdk'); } catch (e) { throw fail(e, 'aiStageSdk'); }
 
         // Busy-server protection: each model gets 3 quick tries; if the server is still "high demand" (503/429) or the model name is
         // not available to this key, the next model in the list is tried. Only when ALL of them are busy does the user see a (friendly) message.
-        const MODELS = [GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite'].filter((m, i, arr) => arr.indexOf(m) === i);
+        const MODELS = [GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite'].filter((m, i, arr) => arr.indexOf(m) === i).slice(0, opts.maxModels || 4);
         const isModelMissing = e => /\b404\b|NOT_FOUND|not found|not supported/i.test((e && e.message) || '');
         let response, lastErr, allBusy = true;
         modelLoop:
         for (let mi = 0; mi < MODELS.length; mi++) {
             const model = MODELS[mi];
-            for (let attempt = 1; attempt <= 3; attempt++) {
+            for (let attempt = 1; attempt <= TRIES; attempt++) {
                 try {
                     // Ask the model to think only a little (short messages don't need long reasoning, which is what made it slow).
                     // If this model doesn't accept that setting, the same request is sent once more without it.
                     try {
-                        response = await withTimeout(ai.models.generateContent({ model, contents, config: { thinkingConfig: { thinkingLevel: 'low' } } }), AI_TIMEOUT_MS, 'aiStageModel');
+                        response = await withTimeout(ai.models.generateContent({ model, contents, config: { thinkingConfig: { thinkingLevel: 'low' } } }), TMO, 'aiStageModel');
                     } catch (e0) {
                         if (/thinking|INVALID_ARGUMENT|\b400\b/i.test((e0 && e0.message) || '') && !isRetryableAiError(e0)) {
-                            response = await withTimeout(ai.models.generateContent({ model, contents }), AI_TIMEOUT_MS, 'aiStageModel');
+                            response = await withTimeout(ai.models.generateContent({ model, contents }), TMO, 'aiStageModel');
                         } else throw e0;
                     }
                     lastErr = null;
                     break modelLoop;
                 } catch (e) {
                     lastErr = e;
-                    if (isRetryableAiError(e)) { if (attempt < 3) { await aiSleep(attempt * 1500); continue; } break; } // still busy -> next model
+                    if (/did not respond in time|ما ردّش في الوقت/.test((e && e.message) || '')) { allBusy = false; break; } // too slow -> next model
+                    if (isRetryableAiError(e)) { if (attempt < TRIES) { await aiSleep(attempt * 1500); continue; } break; } // still busy -> next model
                     if (isModelMissing(e) && mi < MODELS.length - 1) break;                                          // this model is not available -> next model
                     allBusy = false; break modelLoop;                                                                  // real error (key, bad request...) -> stop
                 }
@@ -13915,7 +13936,7 @@ ${withPrintScript ? `<script>window.onload = function(){ setTimeout(function(){ 
             await WORKER_TASKS.doc(id).set({ hidden: true, updatedAt: Date.now() }, { merge: true });
         } catch (e) {
             console.error('hideWorkerTask failed:', e);
-            showToast(t('wkSendFail') + ' (' + ((e && (e.code || e.message)) || '?') + ')');
+            if (!handleTerminated(e)) showToast(t('wkSendFail') + ' (' + ((e && (e.code || e.message)) || '?') + ')');
             return;
         }
         if (local) local.hidden = true;
@@ -14020,7 +14041,8 @@ ${withPrintScript ? `<script>window.onload = function(){ setTimeout(function(){ 
         const key = getGeminiApiKey();
         if (!key) throw new Error('no key');
         const prompt = 'You translate short job instructions for a handyman crew. Translate the text below into English, Spanish (plain everyday construction words, Latin American) and Arabic (simple, easy for an Egyptian reader). Keep names, numbers, addresses, measurements and brand names unchanged. Reply with ONLY a JSON object like {"en":"...","es":"...","ar":"..."} and nothing else.\n\nTEXT:\n' + text;
-        const out = await aiGenerate(key, prompt);
+        // Fast mode: a translation must not keep the office waiting - short timeout, one try, two models; on failure the original text is sent.
+        const out = await aiGenerate(key, prompt, { timeout: 12000, tries: 1, maxModels: 2 });
         const m = out.match(/\{[\s\S]*\}/);
         if (!m) throw new Error('bad reply');
         const j = JSON.parse(m[0]);
@@ -14077,7 +14099,7 @@ ${withPrintScript ? `<script>window.onload = function(){ setTimeout(function(){ 
             console.error('Send to worker failed:', err);
             if (win) win.close();
             btn.disabled = false; btn.textContent = t('wkSendGo');
-            alert(t('wkSendFail') + ' (' + (err && err.message ? err.message : 'unknown error') + ')');
+            if (!handleTerminated(err)) alert(t('wkSendFail') + ' (' + (err && err.message ? err.message : 'unknown error') + ')');
             return;
         }
         // WhatsApp message in each worker's own language, with the link that opens that exact job.
@@ -14476,7 +14498,7 @@ ${withPrintScript ? `<script>window.onload = function(){ setTimeout(function(){ 
             await batch.commit();
             safeCall(() => logActivity('edit', lead.clientName, '🔄 ' + t('wkEvHandover') + ' ' + (hp.tech || '')));
             showToast('🔄 ' + (hp.tech || ''));
-        } catch (e) { alert(t('wkSendFail') + ' (' + (e && e.message ? e.message : 'error') + ')'); }
+        } catch (e) { if (!handleTerminated(e)) alert(t('wkSendFail') + ' (' + (e && e.message ? e.message : 'error') + ')'); }
     }
     // One timeline for the whole job: every worker task that belongs to the same job / appointment.
     function workerTimelineHtml(x) {
