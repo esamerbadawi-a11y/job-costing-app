@@ -6362,9 +6362,9 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
 
         // Busy-server protection: each model gets 3 quick tries; if the server is still "high demand" (503/429) or the model name is
         // not available to this key, the next model in the list is tried. Only when ALL of them are busy does the user see a (friendly) message.
-        const MODELS = [GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite'].filter((m, i, arr) => arr.indexOf(m) === i).slice(0, opts.maxModels || 4);
+        const MODELS = [GEMINI_MODEL, 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest'].filter((m, i, arr) => arr.indexOf(m) === i).slice(0, opts.maxModels || 4);
         const isModelMissing = e => /\b404\b|NOT_FOUND|not found|not supported/i.test((e && e.message) || '');
-        let response, lastErr, allBusy = true;
+        let response, lastErr, allBusy = true, sawBusy = false;
         modelLoop:
         for (let mi = 0; mi < MODELS.length; mi++) {
             const model = MODELS[mi];
@@ -6384,14 +6384,14 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
                 } catch (e) {
                     lastErr = e;
                     if (/did not respond in time|ما ردّش في الوقت/.test((e && e.message) || '')) { allBusy = false; break; } // too slow -> next model
-                    if (isRetryableAiError(e)) { if (attempt < TRIES) { await aiSleep(attempt * 1500); continue; } break; } // still busy -> next model
-                    if (isModelMissing(e) && mi < MODELS.length - 1) break;                                          // this model is not available -> next model
+                    if (isRetryableAiError(e)) { sawBusy = true; if (attempt < TRIES) { await aiSleep(attempt * 1500); continue; } break; } // still busy -> next model
+                    if (isModelMissing(e)) { if (mi === MODELS.length - 1 && sawBusy) lastErr = new Error('503 UNAVAILABLE'); break; }                                          // this model is not available -> next model
                     allBusy = false; break modelLoop;                                                                  // real error (key, bad request...) -> stop
                 }
             }
         }
         if (lastErr) {
-            if (allBusy && isRetryableAiError(lastErr)) throw new Error(t('aiBusyMsg'));
+            if (sawBusy && allBusy && isRetryableAiError(lastErr)) throw new Error(t('aiBusyMsg'));
             throw fail(lastErr, 'aiStageModel');
         }
         const text = response && response.text;
