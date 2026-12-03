@@ -1752,7 +1752,7 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         <div class="form-group"><label data-i18n="lblReceiptDate"></label><input type="date" id="techGasDate"></div>
         <input type="text" id="techGasNote" data-i18n-ph="techBonusNotePh" style="margin-bottom:8px;">
         <div style="font-size:0.74rem; color:var(--text-muted); margin-bottom:12px;" data-i18n="gasProfitHint"></div>
-        <button class="success" style="width:100%; padding:11px; margin-bottom:8px; background:#fb923c; border-color:#fb923c; color:#1a1a1a;" onclick="saveTechGas()" data-i18n="techBonusSaveBtn"></button>
+        <button class="success" style="width:100%; padding:11px; margin-bottom:8px; background:#fb923c; border-color:#fb923c; color:#1a1a1a;" onclick="saveTechGas()" data-i18n="techGasSaveBtn"></button>
         <button class="danger" style="width:100%; padding:8px; font-size:0.85rem;" onclick="closeTechGasModal()" data-i18n="cancelBtn"></button>
     </div>
 </div>
@@ -2732,6 +2732,8 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         techBonusJobLabel: { ar: 'لشغلانة معينة؟ (اختياري)', en: 'For a specific job? (optional)' },
         techBonusJobNone: { ar: '— بدون ربط بشغلانة —', en: '— Not linked to a job —' },
         techBonusNotePh: { ar: 'سبب البونس (اختياري)', en: 'Reason for the bonus (optional)' },
+        techGasSaveBtn: { ar: '⛽ حفظ الجاز', en: '⛽ Save Gas' },
+        calSaveTentBtn: { ar: '💾 حفظ الشغلانة المبدئية', en: '💾 Save tentative job' },
         techBonusSaveBtn: { ar: '🎁 حفظ البونس', en: '🎁 Save Bonus' },
         techBonusBtn: { ar: '🎁 بونس', en: '🎁 Bonus' },
         techPayBtn: { ar: '💵 دفع', en: '💵 Pay' },
@@ -16764,7 +16766,7 @@ ${closeBtnHtml}
             '<label style="font-size:0.8rem; opacity:0.8;">' + escHtml(t('calFStart')) + '</label><input type="date" id="calTDate" ' + inp + ' value="' + escHtml(f ? f.date || '' : isoDate(new Date())) + '">' +
             '<label style="font-size:0.8rem; opacity:0.8;">' + escHtml(t('calFEnd')) + '</label><input type="date" id="calTEnd" ' + inp + ' value="' + escHtml(f ? f.endDate || '' : '') + '">' +
             '<input type="text" id="calTNote" ' + inp + ' placeholder="' + escHtml(t('calFNote')) + '" value="' + escHtml(f ? f.note || '' : '') + '">' +
-            '<button class="success" style="width:100%; padding:11px; margin-bottom:8px;" onclick="calSaveTent()">' + escHtml(t('techBonusSaveBtn')) + '</button>' +
+            '<button class="success" style="width:100%; padding:11px; margin-bottom:8px;" onclick="calSaveTent()">' + escHtml(t('calSaveTentBtn')) + '</button>' +
             '<button class="danger" style="width:100%; padding:8px;" onclick="calCloseModal()">' + escHtml(t('cancelBtn')) + '</button>';
         calEnsureModal().style.display = 'flex';
     }
