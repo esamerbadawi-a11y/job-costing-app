@@ -2961,6 +2961,27 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         techRepNotePh: { ar: 'ملاحظة للتقرير (اختياري)', en: 'Report note (optional)' },
         techRepLangTitle: { ar: 'لغة تقرير الفني', en: 'Technician report language' },
         notesBtn: { ar: 'ملاحظات', en: 'Notes' },
+        noteJobLbl: { ar: '🔗 اربطها بشغلانة (اختياري)', en: '🔗 Link to a job (optional)' },
+        noteJobNone: { ar: 'من غير ربط', en: 'No job' },
+        noteRemLbl: { ar: '⏰ فكّرني (اختياري)', en: '⏰ Remind me (optional)' },
+        noteRemClear: { ar: 'امسح التذكير', en: 'Clear reminder' },
+        noteRemDue: { ar: '⏰ تذكير ملاحظة', en: '⏰ Note reminder' },
+        noteRemDone: { ar: '✔ تمام، خلصت', en: '✔ Done' },
+        noteRemSnooze: { ar: '⏰ فكّرني بعد ساعة', en: '⏰ Snooze 1 hour' },
+        noteRemOpen: { ar: '📝 افتح الملاحظة', en: '📝 Open note' },
+        noteRemMarkDone: { ar: 'تمام', en: 'Done' },
+        noteRemDoneTag: { ar: '✔ التذكير اتنفذ', en: '✔ Reminder done' },
+        noteJobOpen: { ar: 'افتح ملف الشغلانة', en: 'Open job file' },
+        calPickLead: { ar: '📞 اختار من عروض الأسعار المستنية (اختياري)', en: '📞 Pick from Quotes waiting (optional)' },
+        calPickLeadNone: { ar: '— من غير ربط —', en: '— None —' },
+        calFollowWord: { ar: 'متابعة عرض سعر', en: 'Quote follow-up' },
+        calOpenQuoteBtn: { ar: '📄 افتح العرض', en: '📄 Open quote' },
+        apptStaleOne: { ar: 'مر {n} يوم من غير أي إجراء', en: '{n} days with no action' },
+        apptStaleBanner: { ar: '⚠️ فيه {n} عميل عدّى عليه أكتر من أسبوعين ولسه ما اتاخدش معاه أي إجراء:', en: '⚠️ {n} customer(s) have waited more than 2 weeks with no action:' },
+        savingInd: { ar: '⏳ جاري الحفظ…', en: '⏳ Saving…' },
+        savedInd: { ar: '✅ اتحفظ', en: '✅ Saved' },
+        saveSlowInd: { ar: '⏳ لسه بيحفظ… النت بطيء، بياناتك محفوظة على الموبايل وهتترفع لوحدها', en: '⏳ Still saving… slow connection. Your data is kept on this device and will upload by itself' },
+        saveFailInd: { ar: '⚠️ الحفظ ما تمش', en: '⚠️ Not saved' },
         notesTitle: { ar: 'الملاحظات', en: 'Notes' },
         notesPh: { ar: 'اكتب ملاحظتك هنا...', en: 'Write a note...' },
         notesAdd: { ar: 'إضافة ملاحظة', en: 'Add note' },
@@ -3664,6 +3685,42 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
     };
     firebase.initializeApp(firebaseConfig);
     const db = firebase.firestore();
+    // ----- Global "Saving… / Saved" indicator: every Firestore write in the app (all screens) is watched here, without changing how any save works. -----
+    (function () {
+        let pending = 0, failed = false, el = null, hideT = null, slowT = null;
+        const tx = k => { try { return t(k); } catch (e) { return k; } };
+        const box = () => {
+            if (el || !document.body) return el;
+            el = document.createElement('div'); el.id = 'saveIndicator';
+            el.style.cssText = 'position:fixed; top:10px; left:50%; transform:translateX(-50%); z-index:10100; padding:6px 14px; border-radius:18px; font-size:0.8rem; font-weight:700; pointer-events:none; display:none; max-width:92vw; text-align:center; box-shadow:0 4px 14px rgba(0,0,0,0.35);';
+            document.body.appendChild(el); return el;
+        };
+        const show = (txt, bg, fg, ms) => { const b = box(); if (!b) return; clearTimeout(hideT); b.textContent = txt; b.style.background = bg; b.style.color = fg; b.style.display = 'block'; if (ms) hideT = setTimeout(() => { b.style.display = 'none'; }, ms); };
+        const begin = () => {
+            pending++; failed = false;
+            show(tx('savingInd'), '#0284c7', '#fff', 0);
+            clearTimeout(slowT); slowT = setTimeout(() => { if (pending > 0) show(tx('saveSlowInd'), '#d97706', '#fff', 0); }, 12000);
+        };
+        const end = ok => {
+            pending = Math.max(0, pending - 1);
+            if (!ok) { failed = true; show(tx('saveFailInd'), '#dc2626', '#fff', 6000); }
+            if (pending === 0) { clearTimeout(slowT); if (!failed) show(tx('savedInd'), '#16a34a', '#fff', 1400); }
+        };
+        const watch = pr => { begin(); try { pr.then(() => end(true), () => end(false)); } catch (e) { end(true); } return pr; };
+        const wrap = (proto, name, skip) => {
+            try {
+                const orig = proto[name]; if (typeof orig !== 'function') return;
+                proto[name] = function () { const r = orig.apply(this, arguments); if (skip && skip(this)) return r; return (r && typeof r.then === 'function') ? watch(r) : r; };
+            } catch (e) {}
+        };
+        const quiet = ref => { try { return /activityLog$/.test(ref.path || ''); } catch (e) { return false; } };   // the background activity log stays silent
+        try {
+            const F = firebase.firestore;
+            ['set', 'update', 'delete'].forEach(n => wrap(F.DocumentReference.prototype, n, quiet));
+            wrap(F.WriteBatch.prototype, 'commit');
+            wrap(Object.getPrototypeOf(db), 'runTransaction');
+        } catch (e) { console.warn('Save indicator not attached:', e); }
+    })();
     // Lets the app show the LAST-KNOWN data instantly from a local on-device cache the moment
     // the page opens, then quietly sync any real changes in the background — instead of every
     // open/reopen staring at an empty screen until a fresh network round-trip for every single
@@ -4411,7 +4468,7 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         NOTES_DOC.onSnapshot(doc => {
             // Never trust the offline cache as 'loaded' (an empty cache must not be saved over the real notes).
             notesList = (doc.exists && Array.isArray(doc.data().entries)) ? doc.data().entries : [];
-            if (!doc.metadata.fromCache) notesLoaded = true;
+            if (!doc.metadata.fromCache) { notesLoaded = true; setTimeout(function () { try { noteAlarmCheck(); } catch (e) {} }, 1500); }
             const nm = document.getElementById('notesModal');
             if (nm && nm.style.display !== 'none' && !nm.dataset.edit && document.activeElement && !['noteNewText', 'noteSearch'].includes(document.activeElement.id)) safeCall(renderNotes);
         }, err => console.error('Firestore notes sync error:', err));
@@ -10421,6 +10478,7 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         const m = document.getElementById('notesModal'); if (!m || m.style.display === 'none') return;
         const keepAdd = (document.getElementById('noteNewText') || {}).value || '';
         const keepQ = (document.getElementById('noteSearch') || {}).value || '';
+        const keepJob = (document.getElementById('noteNewJob') || {}).value || '', keepRem = (document.getElementById('noteNewRemind') || {}).value || '';
         const q = keepQ.trim().toLowerCase();
         const list = notesList.filter(n => !q || String(n.text || '').toLowerCase().includes(q))
             .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
@@ -10429,7 +10487,11 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
             <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;"><button type="button" onclick="closeNotes()" style="background:none; border:none; color:var(--text-muted); font-size:1.7rem; padding:0 6px;">‹</button><h2 style="margin:0; font-size:1.15rem;">📝 ${t('notesTitle')}</h2></div>
             <div style="background:var(--card-dark); border:1px solid var(--border-color); border-radius:12px; padding:11px; margin-bottom:12px;">
                 <textarea id="noteNewText" dir="auto" rows="3" placeholder="${escHtml(t('notesPh'))}" style="width:100%; resize:vertical;">${escHtml(keepAdd)}</textarea>
-                <button type="button" class="success" onclick="noteAdd()" style="width:100%; margin-top:8px; padding:10px;">＋ ${t('notesAdd')}</button>
+                <label style="display:block; font-size:0.78rem; color:var(--text-muted); margin:8px 0 3px;">${t('noteJobLbl')}</label>
+                <select id="noteNewJob" style="width:100%;">${noteJobOptionsHtml(keepJob)}</select>
+                <label style="display:block; font-size:0.78rem; color:var(--text-muted); margin:8px 0 3px;">${t('noteRemLbl')}</label>
+                <input type="datetime-local" id="noteNewRemind" value="${escHtml(keepRem)}" style="width:100%;">
+                <button type="button" class="success" onclick="noteAdd()" style="width:100%; margin-top:10px; padding:10px;">＋ ${t('notesAdd')}</button>
             </div>
             <input type="search" id="noteSearch" value="${escHtml(keepQ)}" oninput="renderNotes()" placeholder="🔍 ${escHtml(t('notesSearchPh'))}" style="width:100%; margin-bottom:12px;">`;
         if (!list.length) h += `<div style="text-align:center; color:var(--text-muted); padding:30px 10px;">${t(notesList.length ? 'notesNoMatch' : 'notesEmpty')}</div>`;
@@ -10438,8 +10500,14 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
             h += `<div style="background:var(--card-dark); border:1px solid ${n.pinned ? '#f59e0b' : 'var(--border-color)'}; border-radius:12px; padding:11px 13px; margin-bottom:9px;">
                 <div style="display:flex; justify-content:space-between; gap:8px; font-size:0.72rem; color:var(--text-muted); margin-bottom:6px;"><span>${n.pinned ? '📌 ' : ''}${escHtml(noteWhen(n.createdAt))}${n.updatedAt && n.updatedAt !== n.createdAt ? ' · ' + t('notesEdited') : ''}</span><span>${escHtml(String(n.by || '').split('@')[0])}</span></div>`;
             if (editing) h += `<textarea id="noteEditText" dir="auto" rows="4" style="width:100%; resize:vertical;">${escHtml(n.text)}</textarea>
+                <label style="display:block; font-size:0.78rem; color:var(--text-muted); margin:8px 0 3px;">${t('noteJobLbl')}</label>
+                <select id="noteEditJob" style="width:100%;">${noteJobOptionsHtml(n.jobId)}</select>
+                <label style="display:block; font-size:0.78rem; color:var(--text-muted); margin:8px 0 3px;">${t('noteRemLbl')}</label>
+                <input type="datetime-local" id="noteEditRemind" value="${escHtml(n.remindAt || '')}" style="width:100%;">
                 <div style="display:flex; gap:6px; margin-top:8px;">${sbtn(t('notesSave'), `noteSaveEdit('${id}')`, 'background:#16a34a; color:#fff; border:none;')}${sbtn(t('notesCancel'), 'noteEditCancel()')}</div>`;
             else h += `<div dir="auto" style="white-space:pre-wrap; word-break:break-word; font-size:0.92rem; line-height:1.5;">${escHtml(n.text)}</div>
+                ${n.jobId ? (() => { const jj = (savedJobs || []).find(x => String(x.id) === String(n.jobId)); return `<div style="margin-top:7px;"><button type="button" onclick="noteOpenJob('${jsArg(String(n.jobId))}')" title="${escHtml(t('noteJobOpen'))}" style="background:rgba(14,165,233,0.15); color:#38bdf8; border:1px solid #38bdf8; border-radius:14px; padding:3px 10px; font-size:0.76rem;">🔗 ${escHtml(jj ? noteJobLabel(jj) : (n.jobLabel || ''))}</button></div>`; })() : ''}
+                ${n.remindAt ? (() => { const over = !n.remindDone && new Date(n.remindAt).getTime() <= Date.now(); return `<div style="margin-top:7px; font-size:0.78rem; color:${n.remindDone ? 'var(--text-muted)' : (over ? '#f87171' : '#f59e0b')};">${n.remindDone ? escHtml(t('noteRemDoneTag')) : '⏰ ' + escHtml(noteRemWhen(n.remindAt))} ${!n.remindDone ? `<button type="button" class="secondary" onclick="noteRemDone('${id}')" style="padding:2px 8px; font-size:0.72rem; margin-inline-start:6px;">${escHtml(t('noteRemMarkDone'))}</button>` : ''}</div>`; })() : ''}
                 <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:9px;">${sbtn(n.pinned ? '📌 ' + t('notesUnpin') : '📌 ' + t('notesPin'), `notePin('${id}')`)}${sbtn('✏️ ' + t('notesEdit'), `noteEditStart('${id}')`)}${sbtn('🗑 ' + t('notesDelete'), `noteDelete('${id}')`, 'color:#f87171;')}</div>`;
             h += `</div>`;
         });
@@ -10448,6 +10516,62 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         const sEl = document.getElementById('noteSearch');
         if (!fresh && keepQ && sEl && document.activeElement !== sEl) { /* keep typing position only while searching */ }
     }
+
+    // ----- Note links (job) and reminders (alarm) -----
+    function noteJobOptionsHtml(sel) {
+        const jobs = (savedJobs || []).filter(isJobActive).slice().sort((a, b) => String(b.startDate || b.createdAt || '').localeCompare(String(a.startDate || a.createdAt || '')));
+        const selId = String(sel || '');
+        let o = `<option value="">${escHtml(t('noteJobNone'))}</option>`;
+        let found = !selId;
+        jobs.forEach(j => { const id = String(j.id); if (id === selId) found = true; o += `<option value="${escHtml(id)}"${id === selId ? ' selected' : ''}>${escHtml(noteJobLabel(j))}</option>`; });
+        if (!found) { const j = (savedJobs || []).find(x => String(x.id) === selId); o += `<option value="${escHtml(selId)}" selected>${escHtml(j ? noteJobLabel(j) : selId)}</option>`; }
+        return o;
+    }
+    function noteJobLabel(j) { return [j.clientName || '', String(j.clientAddress || '').split(',').slice(0, 2).join(',').trim()].filter(Boolean).join(' — ').slice(0, 70) || String(j.id); }
+    function noteRemWhen(v) { try { const d = new Date(v); return d.toLocaleString(currentLang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return String(v || ''); } }
+    function noteOpenJob(jobId) { closeNotes(); try { openJobFile(jobId); } catch (e) {} }
+    let noteAlarmShown = {};
+    function noteBeep() {
+        try { if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]); } catch (e) {}
+        try {
+            const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+            const ac = new AC(); [0, 0.35, 0.7].forEach(dl => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.value = 0.2; o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + dl); o.stop(ac.currentTime + dl + 0.2); });
+        } catch (e) {}
+    }
+    function noteCloseAlarm() { const m = document.getElementById('noteAlarmBox'); if (m) m.remove(); syncBodyLock(); }
+    function noteAlarmCheck() {
+        if (!notesLoaded || document.getElementById('noteAlarmBox')) return;
+        const now = Date.now();
+        const due = (notesList || []).filter(n => n.remindAt && !n.remindDone && !noteAlarmShown[n.id + '|' + n.remindAt] && new Date(n.remindAt).getTime() <= now)
+            .sort((a, b) => String(a.remindAt).localeCompare(String(b.remindAt)));
+        if (!due.length) return;
+        const n = due[0]; noteAlarmShown[n.id + '|' + n.remindAt] = true;
+        const j = n.jobId ? (savedJobs || []).find(x => String(x.id) === String(n.jobId)) : null;
+        const id = jsArg(String(n.id));
+        const m = document.createElement('div'); m.id = 'noteAlarmBox';
+        m.style.cssText = 'position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.75); z-index:10090; display:flex; align-items:center; justify-content:center; padding:18px;';
+        m.innerHTML = `<div style="background:var(--card-dark, #fff); color:var(--text-main, #111); border:2px solid #f59e0b; border-radius:16px; width:100%; max-width:420px; padding:18px; max-height:85vh; overflow-y:auto;">
+            <div style="font-weight:800; font-size:1.05rem; color:#f59e0b; margin-bottom:6px;">${escHtml(t('noteRemDue'))}</div>
+            ${n.jobId ? `<div style="font-size:0.82rem; margin-bottom:8px;">🔗 <b>${escHtml(j ? noteJobLabel(j) : (n.jobLabel || ''))}</b></div>` : ''}
+            <div dir="auto" style="white-space:pre-wrap; word-break:break-word; font-size:0.98rem; line-height:1.5; margin-bottom:14px;">${escHtml(n.text)}</div>
+            <button type="button" class="success" style="width:100%; padding:11px; margin-bottom:8px;" onclick="noteRemDone('${id}')">${escHtml(t('noteRemDone'))}</button>
+            <button type="button" class="secondary" style="width:100%; padding:10px; margin-bottom:8px;" onclick="noteRemSnooze('${id}')">${escHtml(t('noteRemSnooze'))}</button>
+            ${n.jobId ? `<button type="button" class="secondary" style="width:100%; padding:10px; margin-bottom:8px;" onclick="noteCloseAlarm(); noteOpenJob('${jsArg(String(n.jobId))}')">${escHtml(t('noteJobOpen'))}</button>` : ''}
+            <button type="button" class="secondary" style="width:100%; padding:10px;" onclick="noteCloseAlarm(); openNotes()">${escHtml(t('noteRemOpen'))}</button></div>`;
+        document.body.appendChild(m); syncBodyLock();
+        noteBeep();
+        try { if ('Notification' in window && Notification.permission === 'granted') new Notification(t('noteRemDue'), { body: String(n.text).slice(0, 120) }); } catch (e) {}
+    }
+    async function noteRemDone(id) { noteCloseAlarm(); const prev = notesList; await notesSave(prev.map(n => String(n.id) === String(id) ? Object.assign({}, n, { remindDone: true }) : n), prev); }
+    async function noteRemSnooze(id) {
+        noteCloseAlarm();
+        const d = new Date(Date.now() + 3600000), pad = x => String(x).padStart(2, '0');
+        const v = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+        const prev = notesList; await notesSave(prev.map(n => String(n.id) === String(id) ? Object.assign({}, n, { remindAt: v, remindDone: false }) : n), prev);
+    }
+    setInterval(function () { try { noteAlarmCheck(); } catch (e) {} }, 20000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { noteAlarmCheck(); } catch (e) {} } });
+    setTimeout(function () { try { noteAlarmCheck(); } catch (e) {} }, 6000);
     async function notesSave(next, prev) {
         if (!notesLoaded) { alert(t('notesNotLoaded')); return false; }
         notesList = next; renderNotes();
@@ -10458,8 +10582,19 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         const el = document.getElementById('noteNewText'); const txt = (el.value || '').trim();
         if (!txt) return;
         const now = new Date().toISOString();
-        const ok = await notesSave([{ id: newLedgerId(), text: txt, createdAt: now, updatedAt: now, pinned: false, by: currentUserEmail || '' }, ...notesList], notesList);
-        if (ok) { const e2 = document.getElementById('noteNewText'); if (e2) e2.value = ''; }
+        const jobId = ((document.getElementById('noteNewJob') || {}).value || ''), rem = ((document.getElementById('noteNewRemind') || {}).value || '');
+        const jb = jobId ? (savedJobs || []).find(x => String(x.id) === jobId) : null;
+        const entry = { id: newLedgerId(), text: txt, createdAt: now, updatedAt: now, pinned: false, by: currentUserEmail || '' };
+        if (jobId) { entry.jobId = jobId; entry.jobLabel = jb ? noteJobLabel(jb) : ''; }
+        if (rem) { entry.remindAt = rem; entry.remindDone = false; }
+        // Instant feel: the note appears and the form clears right away; the server confirmation happens in the background (the text comes back only if the save fails).
+        const clearForm = () => { const e2 = document.getElementById('noteNewText'); if (e2) e2.value = ''; const e3 = document.getElementById('noteNewJob'); if (e3) e3.value = ''; const e4 = document.getElementById('noteNewRemind'); if (e4) e4.value = ''; };
+        const prevList = notesList;
+        const pending = notesSave([entry, ...notesList], prevList);
+        clearForm();
+        const ok = await pending;
+        if (!ok) { const e2 = document.getElementById('noteNewText'); if (e2 && !e2.value) e2.value = txt; const e3 = document.getElementById('noteNewJob'); if (e3 && jobId) e3.value = jobId; const e4 = document.getElementById('noteNewRemind'); if (e4 && rem) e4.value = rem; }
+        else if (rem) { try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {} }
     }
     function noteEditStart(id) { const m = document.getElementById('notesModal'); m.dataset.edit = String(id); renderNotes(); }
     function noteEditCancel() { const m = document.getElementById('notesModal'); m.dataset.edit = ''; renderNotes(); }
@@ -10467,8 +10602,16 @@ body.tw-on #screenEntry input:not([type=checkbox]):not([type=radio]):not([type=f
         const txt = ((document.getElementById('noteEditText') || {}).value || '').trim();
         if (!txt) { alert(t('notesEmptyErr')); return; }
         const prev = notesList;
+        const jobId = ((document.getElementById('noteEditJob') || {}).value || ''), rem = ((document.getElementById('noteEditRemind') || {}).value || '');
+        const jb = jobId ? (savedJobs || []).find(x => String(x.id) === jobId) : null;
         document.getElementById('notesModal').dataset.edit = '';
-        await notesSave(prev.map(n => String(n.id) === String(id) ? Object.assign({}, n, { text: txt, updatedAt: new Date().toISOString() }) : n), prev);
+        await notesSave(prev.map(n => {
+            if (String(n.id) !== String(id)) return n;
+            const u = Object.assign({}, n, { text: txt, updatedAt: new Date().toISOString() });
+            if (jobId) { u.jobId = jobId; u.jobLabel = jb ? noteJobLabel(jb) : (n.jobLabel || ''); } else { delete u.jobId; delete u.jobLabel; }
+            if (rem) { if (rem !== n.remindAt) { u.remindAt = rem; u.remindDone = false; } } else { delete u.remindAt; delete u.remindDone; }
+            return u;
+        }), prev);
     }
     async function notePin(id) { const prev = notesList; await notesSave(prev.map(n => String(n.id) === String(id) ? Object.assign({}, n, { pinned: !n.pinned }) : n), prev); }
     async function noteDelete(id) {
@@ -16596,7 +16739,15 @@ ${closeBtnHtml}
         // newly registered customer lands right under the flagged ones, newest first.
         safeCall(renderStateBar);
         const sorted = [...appointments].filter(a => passesStateFilter(stateOfText(a.clientAddress))).sort((a, b) => (b.followUpNeeded ? 1 : 0) - (a.followUpNeeded ? 1 : 0));
-        let html = '';
+        // A request that is 2+ weeks old (counted from the last time anything was done on it) and still not turned into a job gets a warning.
+        const staleDays = a => {
+            if (a.requestedDate && a.requestedDate >= isoDate(new Date())) return 0;   // already scheduled for a coming day = being handled
+            const born = parseInt(String(a.id).slice(0, 13), 10);
+            const last = Math.max(isFinite(born) && born > 1e12 ? born : 0, Date.parse(a.followUpLastSentAt || '') || 0, Date.parse(a.quoteSentAt || '') || 0, a.quoteSentAt && isFinite(+a.quoteSentAt) ? +a.quoteSentAt : 0);
+            return last ? Math.floor((Date.now() - last) / 86400000) : 0;
+        };
+        const staleList = sorted.filter(a => staleDays(a) >= 14);
+        let html = staleList.length ? `<div style="background:rgba(239,68,68,0.12); border:1px solid #ef4444; border-radius:10px; padding:9px 12px; margin-bottom:10px; font-size:0.82rem;"><b style="color:#f87171;">${escHtml(t('apptStaleBanner').replace('{n}', staleList.length))}</b><div style="margin-top:4px;">${staleList.map(a => escHtml(a.clientName || '—') + ' (' + staleDays(a) + ')').join('، ')}</div></div>` : '';
         sorted.forEach(appt => {
             const serviceTags = (appt.services && appt.services.length > 0)
                 ? `<div style="margin-top:6px; display:flex; flex-wrap:wrap; gap:5px;">${appt.services.map(s => `<span style="background:rgba(14,165,233,0.15); color:#38bdf8; border-radius:6px; padding:2px 8px; font-size:0.72rem;">${s}</span>`).join('')}</div>`
@@ -16618,7 +16769,7 @@ ${closeBtnHtml}
             const quoteBlock = parseVal(appt.quotedPrice) > 0
                 ? `<div style="margin-top:6px; font-size:0.76rem; color:#22d3ee;">${t('quoteBadgeLabel')} $${parseVal(appt.quotedPrice).toFixed(2)}${appt.quoteSentAt ? ` · ${t('quoteSentLabel')} ${new Date(appt.quoteSentAt).toLocaleDateString()}` : ''}</div>`
                 : '';
-            html += `<div class="tech-card" style="${appt.followUpNeeded ? 'border-color:var(--warning);' : ''}">
+            html += `<div class="tech-card" style="${staleDays(appt) >= 14 ? 'border-color:#ef4444;' : (appt.followUpNeeded ? 'border-color:var(--warning);' : '')}">
                 <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px;">
                     <div>
                         <strong>${ctName(appt.clientName, appt.clientPhone, appt.clientEmail, appt.clientAddress)}</strong><br>
@@ -16626,6 +16777,7 @@ ${closeBtnHtml}
                         <span style="font-size:0.78rem; color:#38bdf8;">${appt.requestedDate || t('noDateSet')} ${appt.requestedTime || ''}</span>
                         ${serviceTags}
                         ${appt.note ? `<div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;">${appt.note}</div>` : ''}
+                        ${staleDays(appt) >= 14 ? `<div style="margin-top:6px; color:#f87171; font-weight:700; font-size:0.78rem;">⚠️ ${escHtml(t('apptStaleOne').replace('{n}', staleDays(appt)))}</div>` : ''}
                         ${quoteBlock}
                         ${workerBadgesHtml('appt', appt.id, appt.requestedDate)}
                         ${followUpBlock}
@@ -16742,8 +16894,8 @@ ${closeBtnHtml}
         c.appts.forEach(a => { h += row('#059669', a.clientName || '—', escHtml('📅 ' + t('calApptWord') + (a.requestedTime ? ' · ' + a.requestedTime : '') + ' · ' + jobFullAddr(a)), "calCloseModal(); editAppointment('" + jsArg(String(a.id)) + "'); switchScreen('appointments')"); });
         c.tent.forEach(f => {
             const span = f.endDate && f.endDate > f.date ? ' (' + f.date + ' → ' + f.endDate + ')' : '';
-            h += row('#f59e0b', f.clientName || '—', escHtml('⏳ ' + t('calTentWord') + span + (f.phone ? ' · ' + f.phone : '') + (f.address ? ' · ' + f.address : '') + (f.note ? ' · ' + f.note : '')), '',
-                '<div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;"><button class="success" style="padding:5px 10px; font-size:0.78rem;" onclick="calConfirmTent(\'' + jsArg(String(f.id)) + '\')">✔ ' + escHtml(t('calConfirmBtn')) + '</button>' +
+            h += row('#f59e0b', f.clientName || '—', escHtml((f.leadId ? '📞 ' + t('calFollowWord') : '⏳ ' + t('calTentWord')) + span + (f.phone ? ' · ' + f.phone : '') + (f.address ? ' · ' + f.address : '') + (f.note ? ' · ' + f.note : '')), '',
+                '<div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">' + (f.leadId ? '<button class="success" style="padding:5px 10px; font-size:0.78rem;" onclick="calCloseModal(); openInvoiceModal(\'' + jsArg(String(f.leadId)) + '\')">' + escHtml(t('calOpenQuoteBtn')) + '</button>' : '<button class="success" style="padding:5px 10px; font-size:0.78rem;" onclick="calConfirmTent(\'' + jsArg(String(f.id)) + '\')">✔ ' + escHtml(t('calConfirmBtn')) + '</button>') +
                 '<button class="secondary" style="padding:5px 10px; font-size:0.78rem;" onclick="calOpenTentForm(\'' + jsArg(String(f.id)) + '\')">✏️</button>' +
                 '<button class="danger" style="padding:5px 10px; font-size:0.78rem;" onclick="calDeleteTent(\'' + jsArg(String(f.id)) + '\')">🗑</button></div>');
         });
@@ -16753,6 +16905,19 @@ ${closeBtnHtml}
         document.getElementById('calDayBox').innerHTML = h;
         calEnsureModal().style.display = 'flex';
     }
+    function calLeadOptionsHtml(sel) {
+        const open = (quoteLeads || []).filter(l => leadStatusOf(l) === 'open');
+        let o = '<option value="">' + escHtml(t('calPickLeadNone')) + '</option>', found = !sel;
+        open.forEach(l => { const d = leadLatestDoc(l); const lab = (l.clientName || '') + (d ? ' — ' + fmtUsd(leadDocTotal(d)) : ''); if (String(l.id) === String(sel)) found = true; o += '<option value="' + escHtml(String(l.id)) + '"' + (String(l.id) === String(sel) ? ' selected' : '') + '>' + escHtml(lab) + '</option>'; });
+        if (!found) { const l = (quoteLeads || []).find(x => String(x.id) === String(sel)); o += '<option value="' + escHtml(String(sel)) + '" selected>' + escHtml(l ? l.clientName || '' : String(sel)) + '</option>'; }
+        return o;
+    }
+    function calPickLead(id) {
+        const l = id ? (quoteLeads || []).find(x => String(x.id) === String(id)) : null;
+        if (!l) return;
+        const set = (el, v) => { const e = document.getElementById(el); if (e && v) e.value = v; };
+        set('calTName', l.clientName || ''); set('calTPhone', l.clientPhone || ''); set('calTAddr', l.clientAddress || '');
+    }
     function calOpenTentFormForDay(ds) { calOpenTentForm(''); const el = document.getElementById('calTDate'); if (el) el.value = ds; }
     function calOpenTentForm(id) {
         calEnsureModal();
@@ -16760,6 +16925,7 @@ ${closeBtnHtml}
         const f = id ? futureJobs.find(x => String(x.id) === String(id)) : null;
         const inp = 'style="width:100%; margin-bottom:8px;"';
         document.getElementById('calDayBox').innerHTML = '<div style="font-weight:800; margin-bottom:10px;">⏳ ' + escHtml(t(f ? 'calEditTentTitle' : 'calAddTentBtn')) + '</div>' +
+            '<label style="font-size:0.8rem; opacity:0.8;">' + escHtml(t('calPickLead')) + '</label><select id="calTLead" ' + inp + ' onchange="calPickLead(this.value)">' + calLeadOptionsHtml(f ? f.leadId : '') + '</select>' +
             '<input type="text" id="calTName" ' + inp + ' placeholder="' + escHtml(t('calFName')) + '" value="' + escHtml(f ? f.clientName || '' : '') + '">' +
             '<input type="text" id="calTPhone" ' + inp + ' placeholder="' + escHtml(t('calFPhone')) + '" value="' + escHtml(f ? f.phone || '' : '') + '">' +
             '<input type="text" id="calTAddr" ' + inp + ' placeholder="' + escHtml(t('calFAddr')) + '" value="' + escHtml(f ? f.address || '' : '') + '">' +
@@ -16777,7 +16943,7 @@ ${closeBtnHtml}
         if (!name) { alert(t('alertClientNameRequired')); return; }
         if (!date) { alert(t('calNeedDate')); return; }
         if (endDate && endDate < date) { alert(t('calEndBeforeStart')); return; }
-        const fields = { clientName: name, phone: document.getElementById('calTPhone').value.trim(), address: document.getElementById('calTAddr').value.trim(), date, endDate: endDate || '', note: document.getElementById('calTNote').value.trim() };
+        const fields = { clientName: name, phone: document.getElementById('calTPhone').value.trim(), address: document.getElementById('calTAddr').value.trim(), date, endDate: endDate || '', note: document.getElementById('calTNote').value.trim(), leadId: ((document.getElementById('calTLead') || {}).value || '') };
         const prev = futureJobs;
         try {
             if (calEditTentId) futureJobs = futureJobs.map(x => String(x.id) === String(calEditTentId) ? { ...x, ...fields } : x);
